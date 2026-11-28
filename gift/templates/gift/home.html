@@ -75,6 +75,8 @@
         <span>
           {% if entry.exchange.kind_info.letter_is_the_gift and not entry.exchange.letters_delivered %}
             {% if entry.letter_written %}Letter written ✓{% else %}Your {{ entry.exchange.kind_info.letter_title|lower }} isn't written yet{% endif %}
+          {% elif entry.exchange.kind_info.letter_is_the_gift and not entry.letter_written %}
+            The others' letters are out — there's still time to send yours
           {% else %}See your pick{% endif %}
           {% with days=entry.exchange.days_until %}{% if days is not None %} · {% if days == 0 %}today!{% elif days == 1 %}tomorrow{% else %}{{ days }} days to go{% endif %}{% endif %}{% endwith %}
         </span>

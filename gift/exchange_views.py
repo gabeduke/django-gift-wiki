@@ -120,11 +120,7 @@ def row_status(exchange, mine, wrote, unread):
     if exchange.is_drawn and mine.receiver_id:
         if not mine.reveal_seen_at:
             return 'Open yours'
-        if (
-            exchange.kind_info.letter_is_the_gift
-            and not exchange.letters_delivered
-            and exchange.id not in wrote
-        ):
+        if exchange.kind_info.letter_is_the_gift and exchange.id not in wrote:
             return 'Write your letter'
     return "You're in"
 
@@ -205,7 +201,8 @@ def exchange_detail(request, exchange_id):
             # Names the shuffle animation flicks through before landing
             'decoys': [display_name(p.giver) for p in participants if p.giver_id != request.user.id],
             'letter': letter,
-            'can_write': exchange.is_active and not exchange.letters_delivered,
+            # After delivery, someone who hadn't written can still send one
+            'can_write': exchange.is_active and not (exchange.letters_delivered and letter),
         }
 
     received_letters = []
@@ -643,7 +640,9 @@ def exchange_reveal_seen(request, exchange_id):
 @require_POST
 @login_required
 def exchange_letter(request, exchange_id):
-    """Write, rewrite or (with nothing in it) take back your letter."""
+    """Write, rewrite or (with nothing in it) take back your letter. After
+    delivery, someone who hadn't written can still send one — it goes to its
+    reader at once and, like every delivered letter, can't be changed."""
     exchange = get_object_or_404(Exchange, id=exchange_id)
     entry = ExchangeParticipant.objects.filter(
         exchange=exchange, giver=request.user, receiver__isnull=False
@@ -654,11 +653,13 @@ def exchange_letter(request, exchange_id):
     if not exchange.is_active:
         messages.error(request, 'This exchange has wrapped up.')
         return redirect(back)
-    if exchange.letters_delivered:
-        messages.error(request, 'Letters have already been delivered.')
-        return redirect(back)
 
     letter = ExchangeLetter.objects.filter(exchange=exchange, author=request.user).first()
+    late = exchange.letters_delivered
+    if late and letter:
+        # A delivered letter may already have been read: it stays as it was
+        messages.error(request, 'Your letter has already been delivered.')
+        return redirect(back)
     old_image = letter.image.name if letter and letter.image else None
     form = ExchangeLetterForm(request.POST, request.FILES, instance=letter)
     if not form.is_valid():
@@ -681,7 +682,11 @@ def exchange_letter(request, exchange_id):
     letter.save()
     if old_image and old_image != (letter.image.name if letter.image else None):
         letter.image.storage.delete(old_image)
-    messages.success(request, 'Saved. Only you can see it until the letters are delivered.')
+    if late:
+        # Letters are already out, so a late one goes straight to its reader
+        messages.success(request, 'Sent! 💌 It’s waiting for them now.')
+    else:
+        messages.success(request, 'Saved. Only you can see it until the letters are delivered.')
     return redirect(back)
 
 
