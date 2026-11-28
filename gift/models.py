@@ -608,7 +608,8 @@ class Exchange(models.Model):
     exchange_date = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
     drawn_at = models.DateTimeField(null=True, blank=True)
-    # Letters stay with their writers until the organizer hands them out.
+    # Letters stay with their writers until the organizer hands them out;
+    # one written after that is delivered as soon as it's saved.
     letters_delivered_at = models.DateTimeField(null=True, blank=True)
     # After delivery, a page of every letter both sides agreed to share
     board_enabled = models.BooleanField(default=False)

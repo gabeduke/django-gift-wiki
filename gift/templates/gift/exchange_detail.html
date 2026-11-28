@@ -128,21 +128,21 @@
         <!-- Your letter: only you see it until a curator delivers them -->
         <div class="wl-letter-write">
           <h3 class="wl-card-title">{{ kind.letter_title }}</h3>
-          {% if exchange.letters_delivered %}
-            {% if reveal.letter %}
+          {% if exchange.letters_delivered and reveal.letter %}
             {% if reveal.letter.body %}<div class="wl-letter-body">{{ reveal.letter.body|linebreaksbr }}</div>{% endif %}
             {% if reveal.letter.image %}
             <img class="wl-letter-photo-small" src="{% url 'gift:exchange_letter_image' exchange.id reveal.letter.id %}" alt="Your photo">
             {% endif %}
             <p class="wl-exchange-meta">{% if reveal.letter.read_at %}{{ reveal.first_name }} read it ❤️{% else %}Delivered to {{ reveal.first_name }} 💌{% endif %}</p>
-            {% else %}
-            <p class="wl-exchange-meta">Letters have been delivered.</p>
-            {% endif %}
           {% elif not reveal.can_write %}
             <p class="wl-exchange-meta">This exchange has wrapped up.</p>
           {% else %}
+          {% if exchange.letters_delivered %}
+          <p class="wl-exchange-nudge">The other letters went out {{ exchange.letters_delivered_at|date:"M j" }} — it's not too late. Yours goes to {{ reveal.first_name }} as soon as you send it.</p>
+          {% endif %}
           <p class="wl-card-subtitle">{{ kind.letter_prompt }}</p>
-          <form method="post" action="{% url 'gift:exchange_letter' exchange.id %}" class="wl-form" enctype="multipart/form-data" data-letter-form>
+          <form method="post" action="{% url 'gift:exchange_letter' exchange.id %}" class="wl-form" enctype="multipart/form-data" data-letter-form
+                {% if exchange.letters_delivered %}onsubmit="return confirm('Send it to {{ reveal.first_name|escapejs }} now? It’s signed, and you can’t change it after.');"{% endif %}>
             {% csrf_token %}
             <textarea name="body" class="form-control" rows="{% if kind.letter_is_the_gift %}10{% else %}5{% endif %}" maxlength="{{ letter_max }}"
                       aria-label="{{ kind.letter_title }}" data-letter-body
@@ -168,8 +168,13 @@
             </label>
 
             <div class="wl-letter-actions">
+              {% if exchange.letters_delivered %}
+              <button type="submit" class="btn btn-primary btn-sm">💌 Send letter</button>
+              <span class="wl-exchange-meta">Delivered, signed, right away.</span>
+              {% else %}
               <button type="submit" class="btn btn-primary btn-sm">{% if reveal.letter %}Save changes{% else %}Save letter{% endif %}</button>
               <span class="wl-exchange-meta">{% if reveal.letter %}Saved {{ reveal.letter.updated_at|date:"M j, g:i a" }} · {% endif %}Delivered, signed, when {{ exchange.organizer.first_name|default:"a curator" }} hands them out.</span>
+              {% endif %}
             </div>
           </form>
           {% endif %}
@@ -304,13 +309,13 @@
           {% if not can_draw %}<span class="wl-exchange-meta">Needs at least {{ min_participants }} people.</span>{% endif %}
         </form>
       {% elif exchange.letters_delivered %}
-        <p class="wl-card-subtitle">Letters were delivered {{ exchange.letters_delivered_at|date:"M j" }}.{% if exchange.board_enabled %} The board shows the ones both sides chose to share.{% endif %}</p>
+        <p class="wl-card-subtitle">Letters were delivered {{ exchange.letters_delivered_at|date:"M j" }}.{% if manage.without_letter %} {{ manage.without_letter }} still to come — anyone who hasn't written can still send theirs, and it goes out straight away.{% endif %}{% if exchange.board_enabled %} The board shows the ones both sides chose to share.{% endif %}</p>
       {% else %}
         {% if exchange.days_until == 0 %}<p class="wl-exchange-nudge">🎉 The day's here — time to deliver the letters?</p>{% endif %}
         <p class="wl-card-subtitle">When it's time, deliver the letters and everyone can read theirs.</p>
         <div class="wl-exchange-actions">
           <form method="post" action="{% url 'gift:exchange_deliver' exchange.id %}"
-                onsubmit="return confirm('Deliver the letters now?\n\n{{ manage.letters_written }} of {{ participants|length }} have written.{% if manage.without_letter %} The {{ manage.without_letter }} without one get nothing to read.{% endif %} Letters are signed, so everyone finds out who drew them, and nobody can change theirs after.');">
+                onsubmit="return confirm('Deliver the letters now?\n\n{{ manage.letters_written }} of {{ participants|length }} have written.{% if manage.without_letter %} The {{ manage.without_letter }} who haven’t written can still send theirs after — each goes out as soon as it’s sent.{% endif %} Letters are signed, so everyone finds out who drew them, and nobody can change theirs after.');">
             {% csrf_token %}
             <button type="submit" class="btn btn-primary btn-sm" {% if stale %}disabled{% endif %}>💌 Deliver letters</button>
           </form>

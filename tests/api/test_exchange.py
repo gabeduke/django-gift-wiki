@@ -396,6 +396,39 @@ class TestLetters:
         write(client, drawn, 'changed my mind')
         assert ExchangeLetter.objects.get().body == self.BODY
 
+    def test_late_letter_goes_straight_to_its_reader(self, drawn, people):
+        deliver_letters(drawn)
+        writer = signed_in(people[1])
+        page = writer.get(url('exchange_detail', drawn)).content.decode()
+        assert 'Send letter' in page
+        write(writer, drawn, self.BODY)
+        letter = ExchangeLetter.objects.get()
+        assert letter.receiver == receiver_of(drawn, people[1])
+        receiver = signed_in(receiver_of(drawn, people[1]))
+        assert self.BODY in receiver.get(url('exchange_detail', drawn)).content.decode()
+        assert 'A note with your gift is waiting' in receiver.get('/').content.decode()
+
+    def test_late_letter_cant_be_changed_once_sent(self, drawn, people):
+        deliver_letters(drawn)
+        client = signed_in(people[1])
+        write(client, drawn, self.BODY)
+        write(client, drawn, 'changed my mind')
+        write(client, drawn, '   ')
+        assert ExchangeLetter.objects.get().body == self.BODY
+
+    def test_no_late_letters_once_wrapped_up(self, drawn, people):
+        deliver_letters(drawn)
+        drawn.is_active = False
+        drawn.save()
+        write(signed_in(people[1]), drawn, self.BODY)
+        assert not ExchangeLetter.objects.exists()
+
+    def test_organizer_sees_how_many_are_still_to_come_not_who(self, drawn, people):
+        write(signed_in(people[1]), drawn, self.BODY)
+        deliver_letters(drawn)
+        page = signed_in(people[0]).get(url('exchange_detail', drawn)).content.decode()
+        assert f'{len(people) - 1} still to come' in page
+
     def test_blank_takes_it_back(self, drawn, people):
         client = signed_in(people[1])
         write(client, drawn, self.BODY)
