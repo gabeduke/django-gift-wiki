@@ -1539,25 +1539,35 @@ def home(request):
         over_the_shoulder = is_over_the_shoulder(request)
         if not over_the_shoulder:
             assignments = assignments_for(request.user)
-            exchange_reveals = [a for a in assignments if not a.reveal_seen_at]
-            exchange_picks = [a for a in assignments if a.reveal_seen_at]
+            # Letters you've written, for the "not written yet" nudge
+            written = set(
+                ExchangeLetter.objects.filter(
+                    author=request.user, exchange_id__in=[a.exchange_id for a in assignments]
+                ).values_list('exchange_id', flat=True)
+            )
+            for entry in assignments:
+                entry.letter_written = entry.exchange_id in written
+            # Once you've looked at an exchange that's over, it stops being
+            # pinned — unless it still wants a letter from you.
+            pinned = [
+                a
+                for a in assignments
+                if not a.finished_seen_at
+                or (a.exchange.kind_info.letter_is_the_gift and not a.letter_written)
+            ]
+            exchange_reveals = [a for a in pinned if not a.reveal_seen_at]
+            exchange_picks = [a for a in pinned if a.reveal_seen_at]
             exchange_invites = open_invitations_for(
                 request.user, request.session.get(DECLINED_SESSION_KEY, [])
             )
             # Delivered letters to you show until you've read them. Not over
             # the shoulder: they're nobody else's to read.
             exchange_letters = [letter for letter in letters_for(request.user) if not letter.read_at]
-            # Letters you've written, for the "not written yet" nudge
-            written = set(
-                ExchangeLetter.objects.filter(
-                    author=request.user, exchange_id__in=[a.exchange_id for a in exchange_picks]
-                ).values_list('exchange_id', flat=True)
-            )
-            for pick in exchange_picks:
-                pick.letter_written = pick.exchange_id in written
         # Only gift exchanges point you at your pick's wishlists
         exchange_targets = {
-            a.receiver_id: a.exchange.name for a in exchange_picks if a.exchange.kind_info.shows_lists
+            a.receiver_id: a.exchange.name
+            for a in assignments
+            if a.reveal_seen_at and a.exchange.kind_info.shows_lists
         }
         if not assignments and request.user.secret_santa_target_id and not over_the_shoulder:
             # Set by hand in the admin before exchanges existed
