@@ -186,6 +186,12 @@ def exchange_detail(request, exchange_id):
     stale = needs_redraw(exchange, participants)
     kind = exchange.kind_info
 
+    # Seeing it after it's over unpins it from your home page. Not over the
+    # shoulder: whoever is looking on isn't the one who's seen it.
+    if mine and exchange.is_over and not mine.finished_seen_at and not shoulder:
+        mine.finished_seen_at = timezone.now()
+        mine.save(update_fields=['finished_seen_at'])
+
     reveal = None
     if mine and exchange.is_drawn and mine.receiver_id and not shoulder:
         receiver = mine.receiver

@@ -640,6 +640,15 @@ class Exchange(models.Model):
         return self.letters_delivered_at is not None
 
     @property
+    def is_over(self):
+        """The exchange has happened: letters handed out, or its date gone by.
+        Once a giver has looked at it after that, it leaves their home page
+        (ExchangeParticipant.finished_seen_at) — still active, just not pinned."""
+        if self.letters_delivered:
+            return True
+        return bool(self.exchange_date and self.exchange_date < timezone.localdate())
+
+    @property
     def kind_info(self):
         return kind_for(self.kind)
 
@@ -666,6 +675,9 @@ class ExchangeParticipant(models.Model):
     # Their pick changed after they'd been dealt one (a redraw, or someone
     # slotted in or taken out next to them), so the home page says so.
     pick_changed = models.BooleanField(default=False)
+    # Set when the giver opens the exchange page after it's over; from then
+    # on the home page stops pinning it.
+    finished_seen_at = models.DateTimeField(null=True, blank=True)
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

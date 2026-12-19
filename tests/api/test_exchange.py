@@ -9,11 +9,13 @@ opened.
 
 import os
 import re
+from datetime import timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from gift.exchange import DrawError, change_pick, deliver_letters, draw_names, keep_apart
 from gift.models import (
@@ -203,6 +205,101 @@ class TestReveal:
         exchange.is_active = False
         exchange.save()
         assert 'Names are drawn for' not in signed_in(people[2]).get('/').content.decode()
+
+
+class TestFinished:
+    """Once an exchange is over, looking at it once unpins it from home."""
+
+    def pinned(self, client):
+        return 'The Great Duke Swap' in client.get('/').content.decode()
+
+    def happened_yesterday(self, exchange):
+        exchange.exchange_date = timezone.localdate() - timedelta(days=1)
+        exchange.save()
+
+    def test_still_pinned_while_it_is_coming_up(self, exchange, people):
+        exchange.exchange_date = timezone.localdate() + timedelta(days=3)
+        exchange.save()
+        draw_names(exchange)
+        client = signed_in(people[2])
+        client.post(url('exchange_reveal_seen', exchange))
+        client.get(url('exchange_detail', exchange))
+        assert self.pinned(client)
+
+    def test_past_date_stays_pinned_until_viewed_then_clears(self, exchange, people):
+        self.happened_yesterday(exchange)
+        draw_names(exchange)
+        client = signed_in(people[2])
+        client.post(url('exchange_reveal_seen', exchange))
+        assert self.pinned(client)
+
+        client.get(url('exchange_detail', exchange))
+        assert not self.pinned(client)
+        # Only for whoever looked
+        assert self.pinned(signed_in(people[3]))
+
+    def test_delivered_letters_count_as_over(self, exchange, people):
+        draw_names(exchange)
+        exchange.refresh_from_db()
+        deliver_letters(exchange)
+        client = signed_in(people[2])
+        client.post(url('exchange_reveal_seen', exchange))
+        client.get(url('exchange_detail', exchange))
+        assert not self.pinned(client)
+
+    def test_an_unopened_envelope_clears_too(self, exchange, people):
+        self.happened_yesterday(exchange)
+        draw_names(exchange)
+        client = signed_in(people[2])
+        client.get(url('exchange_detail', exchange))
+        assert not self.pinned(client)
+
+    def test_viewing_over_the_shoulder_does_not_count(self, exchange, people):
+        self.happened_yesterday(exchange)
+        draw_names(exchange)
+        client = signed_in(people[2])
+        client.post(url('exchange_reveal_seen', exchange))
+        client.post('/over-the-shoulder/', {'on': '1'})
+        client.get(url('exchange_detail', exchange))
+        client.post('/over-the-shoulder/', {'on': '0'})
+        assert self.pinned(client)
+
+    def test_a_letter_still_owed_keeps_it_pinned(self, people):
+        thanks = Exchange.objects.create(
+            name='Thanks Round',
+            kind='thanks',
+            organizer=people[0],
+            exchange_date=timezone.localdate() - timedelta(days=1),
+        )
+        for person in people:
+            ExchangeParticipant.objects.create(exchange=thanks, giver=person)
+        draw_names(thanks)
+        client = signed_in(people[2])
+        client.post(url('exchange_reveal_seen', thanks))
+        client.get(url('exchange_detail', thanks))
+        assert 'Thanks Round' in client.get('/').content.decode()
+
+        ExchangeLetter.objects.create(
+            exchange=thanks,
+            author=people[2],
+            receiver=receiver_of(thanks, people[2]),
+            body='Thank you',
+        )
+        assert 'Thanks Round' not in client.get('/').content.decode()
+
+    def test_your_pick_grouping_survives_unpinning(self, exchange, people):
+        draw_names(exchange)
+        giver = people[3]
+        pick = receiver_of(exchange, giver)
+        WishList.objects.create(owner=pick, title=f"{pick.first_name}'s list")
+        Exchange.objects.filter(id=exchange.id).update(
+            exchange_date=timezone.localdate() - timedelta(days=1)
+        )
+        client = signed_in(giver)
+        client.post(url('exchange_reveal_seen', exchange))
+        client.get(url('exchange_detail', exchange))
+        grouped = client.get('/?group_by=christmas_exchange').context['wishlists_grouped']
+        assert '🎯 Your The Great Duke Swap pick' in grouped
 
 
 class TestHomeGrouping:
